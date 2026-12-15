@@ -511,6 +511,50 @@ function get_feature_developer_model_config( string $feature_id ): array {
 }
 
 /**
+ * Applies a feature's provider and model preference to a prompt builder.
+ *
+ * Uses the developer-mode provider/model saved for the feature, and falls back to the supplied
+ * model preference list, or the preferred text generation models, when no override is saved.
+ *
+ * If the saved model can't be loaded (e.g. its provider plugin was deactivated), the saved
+ * provider is still enforced, so the request never moves to a different provider: it uses
+ * another model of that provider, or fails with a WP_Error when the provider is gone.
+ *
+ * @since x.x.x
+ *
+ * @param \WP_AI_Client_Prompt_Builder      $prompt_builder  The prompt builder.
+ * @param string                            $feature_id      The feature ID to read settings from (e.g. 'excerpt-generation').
+ * @param array<int, array{string, string}> $fallback_models Optional. The models to prefer when no override is saved.
+ * @return \WP_AI_Client_Prompt_Builder The prompt builder.
+ */
+function apply_feature_model_preference( $prompt_builder, string $feature_id, array $fallback_models = array() ) {
+	$config   = get_feature_developer_model_config( $feature_id );
+	$provider = $config['provider'];
+	$model    = $config['model'];
+
+	if ( $provider && $model ) {
+		try {
+			return $prompt_builder->using_model(
+				AiClient::defaultRegistry()->getProviderModel( $provider, $model )
+			);
+		} catch ( Throwable $e ) {
+			// Saved model unavailable: fall through and keep the saved provider.
+			unset( $e );
+		}
+	}
+
+	if ( $provider ) {
+		$prompt_builder = $prompt_builder->using_provider( $provider );
+	}
+
+	if ( empty( $fallback_models ) ) {
+		$fallback_models = get_preferred_models_for_text_generation();
+	}
+
+	return $prompt_builder->using_model_preference( ...$fallback_models );
+}
+
+/**
  * Retrieves guidelines, optionally filtered by category.
  *
  * @since 0.8.0

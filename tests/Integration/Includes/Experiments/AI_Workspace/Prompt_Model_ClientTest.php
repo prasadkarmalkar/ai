@@ -8,12 +8,15 @@
 namespace WordPress\AI\Tests\Integration\Includes\Experiments\AI_Workspace;
 
 use WP_UnitTestCase;
+use WordPress\AI\Experiments\AI_Workspace\AI_Workspace;
 use WordPress\AI\Experiments\AI_Workspace\Prompt_Model_Client;
 use WordPress\AI\Experiments\AI_Workspace\Stream_Driver_Interface;
 use WordPress\AiClient\Messages\DTO\Message;
 use WordPress\AiClient\Messages\DTO\MessagePart;
 use WordPress\AiClient\Messages\Enums\MessagePartChannelEnum;
 use WordPress\AiClient\Messages\Enums\MessageRoleEnum;
+
+use function WordPress\AI\get_preferred_models_for_text_generation;
 
 /**
  * Prompt_Model_Client test case.
@@ -228,11 +231,113 @@ class Prompt_Model_ClientTest extends WP_UnitTestCase {
 
 		$this->assertSame(
 			array(
+				array( 'using_model_preference', get_preferred_models_for_text_generation() ),
 				array( 'using_system_instruction', array( 'system' ) ),
 				array( 'using_max_tokens', array( Prompt_Model_Client::MAX_OUTPUT_TOKENS ) ),
 				array( 'using_abilities', array( 'ai/search-content' ) ),
 			),
 			$builder->calls
+		);
+	}
+
+	/**
+	 * Returns the builder calls that choose the model, in order.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param \WordPress\AI\Tests\Integration\Includes\Experiments\AI_Workspace\Recording_Prompt_Builder $builder The builder.
+	 * @return list<array{0: string, 1: array<int, mixed>}> The model calls.
+	 */
+	private function model_calls( Recording_Prompt_Builder $builder ): array {
+		return array_values(
+			array_filter(
+				$builder->calls,
+				static function ( array $call ): bool {
+					return in_array( $call[0], array( 'using_model', 'using_provider', 'using_model_preference' ), true );
+				}
+			)
+		);
+	}
+
+	/**
+	 * Saves a developer-mode provider and model for the AI Workspace.
+	 *
+	 * @since x.x.x
+	 *
+	 * @param string $provider The provider ID.
+	 * @param string $model    The model ID.
+	 */
+	private function save_workspace_model( string $provider, string $model ): void {
+		update_option(
+			'wpai_feature_' . AI_Workspace::get_id() . '_field_developer',
+			array(
+				'provider' => $provider,
+				'model'    => $model,
+			)
+		);
+	}
+
+	/**
+	 * A round prefers the plugin's preferred text models, not whatever the provider ranks first.
+	 *
+	 * @since x.x.x
+	 */
+	public function test_a_round_prefers_the_preferred_text_models(): void {
+		$preferred = array( array( 'google', 'gemini-test-flash' ) );
+		$filter    = static function () use ( $preferred ): array {
+			return $preferred;
+		};
+
+		add_filter( 'wpai_preferred_text_models', $filter );
+
+		$builder = new Recording_Prompt_Builder();
+		( new Builder_Exposing_Model_Client() )->prepare( $builder, array(), 'system' );
+
+		remove_filter( 'wpai_preferred_text_models', $filter );
+
+		$this->assertSame(
+			array( array( 'using_model_preference', $preferred ) ),
+			$this->model_calls( $builder )
+		);
+	}
+
+	/**
+	 * A provider saved for the AI Workspace in developer mode is used.
+	 *
+	 * @since x.x.x
+	 */
+	public function test_a_round_uses_the_provider_saved_for_the_workspace(): void {
+		$this->save_workspace_model( 'google', '' );
+
+		$builder = new Recording_Prompt_Builder();
+		( new Builder_Exposing_Model_Client() )->prepare( $builder, array(), 'system' );
+
+		$this->assertSame(
+			array(
+				array( 'using_provider', array( 'google' ) ),
+				array( 'using_model_preference', get_preferred_models_for_text_generation() ),
+			),
+			$this->model_calls( $builder )
+		);
+	}
+
+	/**
+	 * A saved model that can't be loaded still keeps the request on its saved provider.
+	 *
+	 * @since x.x.x
+	 */
+	public function test_a_round_keeps_the_saved_provider_when_the_saved_model_is_unavailable(): void {
+		$this->save_workspace_model( 'deactivated-provider', 'some-model' );
+
+		$builder = new Recording_Prompt_Builder();
+		( new Builder_Exposing_Model_Client() )->prepare( $builder, array(), 'system' );
+
+		$this->assertSame(
+			array(
+				array( 'using_provider', array( 'deactivated-provider' ) ),
+				array( 'using_model_preference', get_preferred_models_for_text_generation() ),
+			),
+			$this->model_calls( $builder )
 		);
 	}
 

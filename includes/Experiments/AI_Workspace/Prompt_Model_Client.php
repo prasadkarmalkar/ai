@@ -13,6 +13,7 @@ use Throwable;
 use WP_Error;
 use WordPress\AiClient\Messages\DTO\Message;
 
+use function WordPress\AI\apply_feature_model_preference;
 use function WordPress\AI\has_valid_ai_credentials;
 
 // Exit if accessed directly.
@@ -209,7 +210,11 @@ class Prompt_Model_Client implements Model_Client_Interface {
 	/**
 	 * Applies a round's settings to the prompt builder.
 	 *
+	 * The model follows the provider and model saved for the AI Workspace in developer mode,
+	 * then the preferred text generation models, as every other feature's requests do.
+	 *
 	 * @since 1.6.0
+	 * @since x.x.x Applies the AI Workspace's provider and model preference.
 	 *
 	 * @param \WP_AI_Client_Prompt_Builder $builder            The prompt builder.
 	 * @param list<string>                 $ability_names      Abilities to declare as tools.
@@ -217,6 +222,7 @@ class Prompt_Model_Client implements Model_Client_Interface {
 	 * @return \WP_AI_Client_Prompt_Builder The configured builder.
 	 */
 	protected function prepare_builder( $builder, array $ability_names, string $system_instruction ) {
+		$builder = apply_feature_model_preference( $builder, AI_Workspace::get_id() );
 		$builder = $builder->using_system_instruction( $system_instruction );
 		$builder = $builder->using_max_tokens( self::max_output_tokens() );
 
