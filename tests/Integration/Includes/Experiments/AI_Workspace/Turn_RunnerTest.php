@@ -578,6 +578,49 @@ class Turn_RunnerTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The site scope names the site, so a greeting needs no tool round.
+	 *
+	 * @since x.x.x
+	 */
+	public function test_site_instruction_names_the_site_and_its_tagline(): void {
+		update_option( 'blogname', 'Example & Co' );
+		update_option( 'blogdescription', 'Just another site' );
+
+		$instruction = $this->instruction_for_turn();
+
+		$this->assertStringContainsString( 'This site is titled "Example & Co", at ' . home_url( '/' ) . '.', $instruction );
+		$this->assertStringContainsString( 'Its tagline is "Just another site".', $instruction );
+		$this->assertStringContainsString( 'Answer questions about the site\'s title, tagline or address from this, without calling a tool.', $instruction );
+		$this->assertStringContainsString( 'Do not call a tool to answer a greeting or small talk.', $instruction );
+	}
+
+	/**
+	 * Edge: an empty tagline leaves out its sentence; markup, line breaks and length are flattened.
+	 *
+	 * @since x.x.x
+	 */
+	public function test_site_instruction_flattens_the_title_and_skips_an_empty_tagline(): void {
+		update_option( 'blogname', "<b>Bold</b>\n\"Quoted\" " . str_repeat( 'x', 200 ) );
+		update_option( 'blogdescription', '' );
+
+		$instruction = $this->instruction_for_turn();
+
+		$this->assertStringContainsString( 'This site is titled "Bold \"Quoted\" ' . str_repeat( 'x', 86 ) . '", at ', $instruction, 'The title must be plain, one line, JSON-quoted and capped at 100 characters.' );
+		$this->assertStringNotContainsString( 'Its tagline is', $instruction );
+	}
+
+	/**
+	 * Edge: General Knowledge has no site access, so it is not told the site's identity.
+	 *
+	 * @since x.x.x
+	 */
+	public function test_general_scope_instruction_does_not_name_the_site(): void {
+		update_option( 'blogname', 'Example & Co' );
+
+		$this->assertStringNotContainsString( 'This site is titled', $this->instruction_for_turn( Tool_Selector::SCOPE_GENERAL ) );
+	}
+
+	/**
 	 * Edge: General Knowledge scope declares no tools and makes no tool claims.
 	 *
 	 * @since 1.6.0
